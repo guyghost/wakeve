@@ -300,8 +300,12 @@ class EventAccessPolicyTest {
         )
         val viewer = ParticipantAccessMapper.fromRepositoryRecord(record)
         assertTrue(EventAccessPolicy.canSubmitPollBallot(confirmedEvent, viewer).isAllowed)
+        val decision = EventAccessPolicy.canAccessOrganizationSection(confirmedEvent, viewer, OrganizationSection.BUDGET)
+        assertTrue(decision.isAllowed)
+
         listOf("other-event", "").forEach { eventId ->
-            assertRestricted(confirmedEvent, ParticipantAccessMapper.fromRepositoryRecord(record.copy(eventId = eventId)))
+            val unrelatedViewer = ParticipantAccessMapper.fromRepositoryRecord(record.copy(eventId = eventId))
+            assertRestricted(confirmedEvent, unrelatedViewer)
         }
     }
 
