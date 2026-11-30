@@ -269,4 +269,56 @@ class EventAccessPolicyTest {
             }
         }
     }
+
+    @Test
+    fun `missing event organizer or viewer identity prevents access`() {
+        val organizer = ParticipantAccessState.organizer("organizer-1")
+        assertRestricted(confirmedEvent.copy(id = ""), organizer)
+        assertRestricted(confirmedEvent.copy(organizerId = " "), ParticipantAccessState.organizer(" "))
+        assertRestricted(confirmedEvent.copy(participants = listOf(" ")), acceptedMember(" "))
+    }
+
+    @Test
+    fun `viewer role must match the target event identity and membership`() {
+        assertRestricted(confirmedEvent, ParticipantAccessState.organizer("confirmed-1"))
+        assertRestricted(confirmedEvent, ParticipantAccessState.nonMember("confirmed-1"))
+        assertRestricted(
+            confirmedEvent.copy(participants = confirmedEvent.participants + "organizer-1"),
+            acceptedMember("organizer-1")
+        )
+    }
+
+    @Test
+    fun `participant record must belong to the target event`() {
+        val record = ParticipantRepositoryRecord(
+            id = "record-1",
+            eventId = confirmedEvent.id,
+            userId = "confirmed-1",
+            role = "MEMBER",
+            rsvp = "ACCEPTED",
+            hasValidatedDate = 1L
+        )
+        val viewer = ParticipantAccessMapper.fromRepositoryRecord(record)
+        assertTrue(EventAccessPolicy.canSubmitPollBallot(confirmedEvent, viewer).isAllowed)
+        listOf("other-event", "").forEach { eventId ->
+            assertRestricted(confirmedEvent, ParticipantAccessMapper.fromRepositoryRecord(record.copy(eventId = eventId)))
+        }
+    }
+
+    private fun acceptedMember(userId: String) = ParticipantAccessState.member(
+        userId = userId,
+        rsvp = ParticipantRsvp.ACCEPTED,
+        dateValidation = DateValidationState.VALIDATED_RETAINED_DATE
+    )
+
+    private fun assertRestricted(event: Event, viewer: ParticipantAccessState) {
+        val preview = EventAccessPolicy.invitationPreviewFor(event, viewer)
+        assertEquals(InvitationPreviewVisibility.PUBLIC_METADATA_ONLY, preview.visibility)
+        assertEquals(null, preview.title)
+        assertFalse(preview.canJoin)
+        assertFalse(EventAccessPolicy.canSubmitPollBallot(event, viewer).isAllowed)
+        OrganizationSection.entries.forEach { section ->
+            assertFalse(EventAccessPolicy.canAccessOrganizationSection(event, viewer, section).isAllowed, "Section $section")
+        }
+    }
 }
