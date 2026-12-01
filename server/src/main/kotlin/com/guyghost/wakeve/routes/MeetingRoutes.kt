@@ -106,6 +106,16 @@ fun io.ktor.server.routing.Route.meetingRoutes(database: WakeveDb) {
                 )
             }
 
+            val reminderScheduledFor = try {
+                java.time.Instant.parse(request.startTime)
+                    .minusSeconds(24 * 3600).toString()
+            } catch (e: java.time.DateTimeException) {
+                return@post call.respond(
+                    HttpStatusCode.BadRequest,
+                    mapOf("error" to "Invalid startTime: expected an ISO 8601 instant")
+                )
+            }
+
             val now = OffsetDateTime.now().toString()
             val meetingId = "mtg_${UUID.randomUUID()}"
             val link = request.meetingLink ?: when (platform) {
@@ -115,44 +125,45 @@ fun io.ktor.server.routing.Route.meetingRoutes(database: WakeveDb) {
             }
             val status = if (request.meetingLink.isNullOrBlank() && platform == "ZOOM") "PENDING_LINK" else "SCHEDULED"
 
-            database.meetingQueries.insertMeeting(
-                id = meetingId,
-                eventId = eventId,
-                organizerId = event.organizerId,
-                title = request.title.trim(),
-                description = request.description,
-                startTime = request.startTime,
-                duration = request.duration,
-                platform = platform,
-                meetingLink = link,
-                provider = "",
-                displayLabel = request.title.trim(),
-                targetUrl = link,
-                creatorId = userId,
-                verificationState = "UNVERIFIED",
-                hostMeetingId = meetingId,
-                password = "",
-                invitedParticipants = json.encodeToString(
-                    kotlinx.serialization.serializer(),
-                    database.participantQueries.selectByEventId(eventId).executeAsList().map { it.userId }
-                ),
-                status = "SCHEDULED",
-                createdAt = now
-            )
+            database.transaction {
+                database.meetingQueries.insertMeeting(
+                    id = meetingId,
+                    eventId = eventId,
+                    organizerId = event.organizerId,
+                    title = request.title.trim(),
+                    description = request.description,
+                    startTime = request.startTime,
+                    duration = request.duration,
+                    platform = platform,
+                    meetingLink = link,
+                    provider = "",
+                    displayLabel = request.title.trim(),
+                    targetUrl = link,
+                    creatorId = userId,
+                    verificationState = "UNVERIFIED",
+                    hostMeetingId = meetingId,
+                    password = "",
+                    invitedParticipants = json.encodeToString(
+                        kotlinx.serialization.serializer(),
+                        database.participantQueries.selectByEventId(eventId).executeAsList().map { it.userId }
+                    ),
+                    status = "SCHEDULED",
+                    createdAt = now
+                )
 
-            // Rappel par défaut (proposal #45): une réunion créée a un rappel
-            // 24h avant — satisfait NOTIFICATION_REMINDERS_REQUIRED et honore
-            // la promesse « rappels » de l'agent Réunions.
-            database.meetingReminderQueries.insertMeetingReminder(
-                id = "rem_${UUID.randomUUID()}",
-                meeting_id = meetingId,
-                participant_id = null,
-                timing = "ONE_DAY_BEFORE",
-                scheduled_for = java.time.Instant.parse(request.startTime)
-                    .minusSeconds(24 * 3600).toString(),
-                sent_at = null,
-                status = "SCHEDULED"
-            )
+                // Rappel par défaut (proposal #45): une réunion créée a un rappel
+                // 24h avant — satisfait NOTIFICATION_REMINDERS_REQUIRED et honore
+                // la promesse « rappels » de l'agent Réunions.
+                database.meetingReminderQueries.insertMeetingReminder(
+                    id = "rem_${UUID.randomUUID()}",
+                    meeting_id = meetingId,
+                    participant_id = null,
+                    timing = "ONE_DAY_BEFORE",
+                    scheduled_for = reminderScheduledFor,
+                    sent_at = null,
+                    status = "SCHEDULED"
+                )
+            }
 
             call.respond(HttpStatusCode.Created, mapOf(
                 "id" to meetingId,
