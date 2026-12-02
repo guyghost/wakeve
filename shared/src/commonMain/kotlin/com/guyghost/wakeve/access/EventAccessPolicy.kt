@@ -48,8 +48,17 @@ data class ParticipantAccessState(
     val userId: String,
     val role: Role,
     val rsvp: ParticipantRsvp,
-    val dateValidation: DateValidationState
+    val dateValidation: DateValidationState,
+    // Repository records carry their event identity through authorization.
+    internal val sourceEventId: String? = null
 ) {
+    constructor(
+        userId: String,
+        role: Role,
+        rsvp: ParticipantRsvp,
+        dateValidation: DateValidationState
+    ) : this(userId, role, rsvp, dateValidation, sourceEventId = null)
+
     @Serializable
     enum class Role {
         ORGANIZER,
@@ -119,7 +128,7 @@ data class ParticipantRepositoryRecord(
 
 object ParticipantAccessMapper {
     fun fromRepositoryRecord(record: ParticipantRepositoryRecord): ParticipantAccessState {
-        return when (record.role.uppercase()) {
+        val state = when (record.role.uppercase()) {
             "ORGANIZER" -> ParticipantAccessState.organizer(record.userId)
             "MEMBER", "PARTICIPANT" -> ParticipantAccessState.member(
                 userId = record.userId,
@@ -138,6 +147,7 @@ object ParticipantAccessMapper {
             )
             else -> ParticipantAccessState.nonMember(record.userId)
         }
+        return state.copy(sourceEventId = record.eventId)
     }
 
     private fun parsePersistedDateValidation(value: String): DateValidationState = when (value) {
@@ -165,16 +175,32 @@ data class AccessDecision(
 )
 
 object EventAccessPolicy {
+    private fun hasEventRole(event: Event, viewer: ParticipantAccessState): Boolean {
+        if (event.id.isBlank() || event.organizerId.isBlank() || viewer.userId.isBlank()) {
+            return false
+        }
+        if (viewer.sourceEventId != null && viewer.sourceEventId != event.id) {
+            return false
+        }
+
+        return when (viewer.role) {
+            ParticipantAccessState.Role.ORGANIZER -> viewer.userId == event.organizerId
+            ParticipantAccessState.Role.MEMBER ->
+                viewer.userId != event.organizerId && viewer.userId in event.participants
+            ParticipantAccessState.Role.NON_MEMBER -> false
+        }
+    }
+
     /** The exact organizer or an accepted active member may submit a poll ballot. */
     fun canSubmitPollBallot(
         event: Event,
         viewer: ParticipantAccessState
     ): AccessDecision {
-        if (viewer.userId == event.organizerId && viewer.role == ParticipantAccessState.Role.ORGANIZER) {
-            return AccessDecision(isAllowed = true)
-        }
-        if (viewer.role != ParticipantAccessState.Role.MEMBER || !event.participants.contains(viewer.userId)) {
+        if (!hasEventRole(event, viewer)) {
             return AccessDecision(isAllowed = false, reason = AccessDeniedReason.NOT_EVENT_MEMBER)
+        }
+        if (viewer.role == ParticipantAccessState.Role.ORGANIZER) {
+            return AccessDecision(isAllowed = true)
         }
         return when (viewer.rsvp) {
             ParticipantRsvp.ACCEPTED -> AccessDecision(isAllowed = true)
@@ -191,10 +217,7 @@ object EventAccessPolicy {
         event: Event,
         viewer: ParticipantAccessState
     ): InvitationPreview {
-        val isKnownViewer = viewer.role == ParticipantAccessState.Role.ORGANIZER ||
-            event.participants.contains(viewer.userId)
-
-        return if (isKnownViewer) {
+        return if (hasEventRole(event, viewer)) {
             InvitationPreview(
                 visibility = InvitationPreviewVisibility.EVENT_METADATA,
                 eventId = event.id,
@@ -217,12 +240,11 @@ object EventAccessPolicy {
         viewer: ParticipantAccessState,
         section: OrganizationSection
     ): AccessDecision {
-        if (viewer.role == ParticipantAccessState.Role.ORGANIZER && viewer.userId == event.organizerId) {
-            return AccessDecision(isAllowed = true)
-        }
-
-        if (viewer.role == ParticipantAccessState.Role.NON_MEMBER || !event.participants.contains(viewer.userId)) {
+        if (!hasEventRole(event, viewer)) {
             return AccessDecision(isAllowed = false, reason = AccessDeniedReason.NOT_EVENT_MEMBER)
+        }
+        if (viewer.role == ParticipantAccessState.Role.ORGANIZER) {
+            return AccessDecision(isAllowed = true)
         }
 
         return when (viewer.rsvp) {
