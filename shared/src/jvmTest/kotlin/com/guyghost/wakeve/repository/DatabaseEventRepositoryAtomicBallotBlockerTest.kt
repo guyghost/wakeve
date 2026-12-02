@@ -236,7 +236,20 @@ class DatabaseEventRepositoryAtomicBallotBlockerTest {
     }
 
     @Test
-    fun `pending declined unavailable and non member cannot commit a ballot`() = runBlocking {
+    fun `forbidden ballots leave votes receipts and sync metadata untouched`() = runBlocking {
+        fun assertNoBallotWrites(fixture: Fixture, event: Event, actorId: String) {
+            assertTrue(
+                fixture.database.voteQueries.selectByEventId(event.id).executeAsList().isEmpty(),
+                "No votes should be stored for $actorId"
+            )
+            val receipts = fixture.database.pollBallotReceiptQueries
+                .selectByEventActorRevision(event.id, actorId, event.aggregateRevision)
+                .executeAsList()
+            assertTrue(receipts.isEmpty(), "No ballot receipt should be stored for $actorId")
+            val syncEntries = fixture.database.syncMetadataQueries.selectAll().executeAsList()
+            assertTrue(syncEntries.none { it.entityType == "poll_ballot" }, "No ballot sync entry for $actorId")
+        }
+
         for (rsvp in listOf("PENDING", "DECLINED", "UNAVAILABLE")) {
             val fixture = fixture()
             val actorId = "${rsvp.lowercase()}-member"
@@ -247,15 +260,17 @@ class DatabaseEventRepositoryAtomicBallotBlockerTest {
                 fixture.repository.commitCompleteBallot(command(event).copy(actorId = actorId)),
                 PollBallotContract.FailureCode.FORBIDDEN
             )
-            assertFalse(fixture.repository.hasCompleteBallot(event.id, actorId))
+            assertNoBallotWrites(fixture, event, actorId)
         }
 
         val fixture = fixture()
         val event = fixture.seedPollingEvent("event-non-member-access")
+        val actorId = "non-member"
         assertFailureCode(
-            fixture.repository.commitCompleteBallot(command(event).copy(actorId = "non-member")),
+            fixture.repository.commitCompleteBallot(command(event).copy(actorId = actorId)),
             PollBallotContract.FailureCode.FORBIDDEN
         )
+        assertNoBallotWrites(fixture, event, actorId)
     }
 
     @Test
