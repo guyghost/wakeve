@@ -238,7 +238,8 @@ class DatabaseEventRepositoryAtomicBallotBlockerTest {
     @Test
     fun `forbidden ballots leave votes receipts and sync metadata untouched`() = runBlocking {
         suspend fun assertForbiddenWithoutWrites(fixture: Fixture, event: Event, actorId: String) {
-            val syncEntriesBefore = fixture.database.syncMetadataQueries.selectAll().executeAsList()
+            val syncQueries = fixture.database.syncMetadataQueries
+            val syncEntriesBefore = syncQueries.selectAll().executeAsList().sortedBy { it.id }
             assertFailureCode(
                 fixture.repository.commitCompleteBallot(command(event).copy(actorId = actorId)),
                 PollBallotContract.FailureCode.FORBIDDEN
@@ -254,7 +255,7 @@ class DatabaseEventRepositoryAtomicBallotBlockerTest {
             assertTrue(receipts.isEmpty(), "No ballot receipt should be stored for $actorId")
             assertEquals(
                 syncEntriesBefore,
-                fixture.database.syncMetadataQueries.selectAll().executeAsList(),
+                syncQueries.selectAll().executeAsList().sortedBy { it.id },
                 "Sync metadata should stay unchanged for $actorId"
             )
         }
