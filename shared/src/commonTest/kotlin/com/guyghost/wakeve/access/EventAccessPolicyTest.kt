@@ -35,6 +35,7 @@ class EventAccessPolicyTest {
 
     @Test
     fun `invitation preview shows joinable event metadata to invited pending participant`() {
+        kotlin.test.fail("T04 intentional CI verification failure")
         val preview = EventAccessPolicy.invitationPreviewFor(
             event = confirmedEvent,
             viewer = ParticipantAccessState.invitedPending("pending-1")
