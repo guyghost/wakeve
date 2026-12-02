@@ -237,7 +237,13 @@ class DatabaseEventRepositoryAtomicBallotBlockerTest {
 
     @Test
     fun `forbidden ballots leave votes receipts and sync metadata untouched`() = runBlocking {
-        fun assertNoBallotWrites(fixture: Fixture, event: Event, actorId: String) {
+        suspend fun assertForbiddenWithoutWrites(fixture: Fixture, event: Event, actorId: String) {
+            val syncEntriesBefore = fixture.database.syncMetadataQueries.selectAll().executeAsList()
+            assertFailureCode(
+                fixture.repository.commitCompleteBallot(command(event).copy(actorId = actorId)),
+                PollBallotContract.FailureCode.FORBIDDEN
+            )
+
             assertTrue(
                 fixture.database.voteQueries.selectByEventId(event.id).executeAsList().isEmpty(),
                 "No votes should be stored for $actorId"
@@ -246,8 +252,11 @@ class DatabaseEventRepositoryAtomicBallotBlockerTest {
                 .selectByEventActorRevision(event.id, actorId, event.aggregateRevision)
                 .executeAsList()
             assertTrue(receipts.isEmpty(), "No ballot receipt should be stored for $actorId")
-            val syncEntries = fixture.database.syncMetadataQueries.selectAll().executeAsList()
-            assertTrue(syncEntries.none { it.entityType == "poll_ballot" }, "No ballot sync entry for $actorId")
+            assertEquals(
+                syncEntriesBefore,
+                fixture.database.syncMetadataQueries.selectAll().executeAsList(),
+                "Sync metadata should stay unchanged for $actorId"
+            )
         }
 
         for (rsvp in listOf("PENDING", "DECLINED", "UNAVAILABLE")) {
@@ -256,21 +265,12 @@ class DatabaseEventRepositoryAtomicBallotBlockerTest {
             val event = fixture.seedPollingEvent("event-${rsvp.lowercase()}-access")
             fixture.insertMember(event.id, actorId, rsvp)
 
-            assertFailureCode(
-                fixture.repository.commitCompleteBallot(command(event).copy(actorId = actorId)),
-                PollBallotContract.FailureCode.FORBIDDEN
-            )
-            assertNoBallotWrites(fixture, event, actorId)
+            assertForbiddenWithoutWrites(fixture, event, actorId)
         }
 
         val fixture = fixture()
         val event = fixture.seedPollingEvent("event-non-member-access")
-        val actorId = "non-member"
-        assertFailureCode(
-            fixture.repository.commitCompleteBallot(command(event).copy(actorId = actorId)),
-            PollBallotContract.FailureCode.FORBIDDEN
-        )
-        assertNoBallotWrites(fixture, event, actorId)
+        assertForbiddenWithoutWrites(fixture, event, "non-member")
     }
 
     @Test
