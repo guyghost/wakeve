@@ -81,11 +81,11 @@ class EventManagementStateMachineParticipantAccessTest {
                 userId = "confirmed-user",
                 rsvp = ParticipantRsvp.ACCEPTED,
                 dateValidation = DateValidationState.VALIDATED_RETAINED_DATE
-            ),
+            ).copy(sourceEventId = eventId),
             state.participantAccessStates.first()
         )
         assertEquals(
-            ParticipantAccessState.invitedPending("pending-user"),
+            ParticipantAccessState.invitedPending("pending-user").copy(sourceEventId = eventId),
             state.participantAccessStates.last()
         )
     }
