@@ -135,8 +135,12 @@ final class InvitationExperienceRuntimeSurfaceTests: XCTestCase {
                 syncManager: nil
             )
         )
-        for _ in 0..<20 where !(relaunched.studioState is CreationStudioStateDetachedPendingSync) {
-            try await Task.sleep(nanoseconds: 10_000_000)
+        // Leave and return in the first MainActor turn, before the initial read starts.
+        relaunched.cancelSyncObservation()
+        relaunched.resumeSyncObservation()
+        defer { relaunched.cancelSyncObservation() }
+        for _ in 0..<100 where !(relaunched.studioState is CreationStudioStateDetachedPendingSync) {
+            try await Task.sleep(nanoseconds: 50_000_000)
         }
 
         let pending = try XCTUnwrap(relaunched.studioState as? CreationStudioStateDetachedPendingSync)
@@ -148,6 +152,20 @@ final class InvitationExperienceRuntimeSurfaceTests: XCTestCase {
         XCTAssertEqual(pending.binding.operationId, expectedBinding.operationId)
         XCTAssertEqual(pending.binding.durableOperationRef, expectedBinding.durableOperationRef)
         XCTAssertEqual(pending.binding.requestFingerprint, expectedBinding.requestFingerprint)
+
+        // A pending screen alone does not prove that the observer restarted.
+        database.invitationExperienceQueries.acknowledgeStudioOperationReceipt(
+            server_receipt_id: "server-\(operationId)", updated_at: "2026-01-01T00:00:00Z",
+            operation_id: operationId, event_id: event.id, aggregate_revision: committed.committedRevision,
+            durable_operation_ref: expectedBinding.durableOperationRef,
+            request_fingerprint: expectedBinding.requestFingerprint
+        )
+        database.syncMetadataQueries.markSynced(id: "studio:\(operationId)")
+        for _ in 0..<100 where !(relaunched.studioState is CreationStudioStateCompleted) {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(relaunched.studioState is CreationStudioStateCompleted,
+                      "The reattached observer must see the original receipt complete without another commit.")
     }
 
     func testStudioKeepsPreviewDisabledForAnInvalidEmptyDraft() {

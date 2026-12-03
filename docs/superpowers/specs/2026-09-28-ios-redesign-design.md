@@ -61,8 +61,8 @@ WakeveRootView
    │                       ├─ .sheet(item: EventModule)      ← modules
    │                       └─ push : PollVoting, ScenarioComparison, BudgetDetail…
    ├─ Zone « Activité »   → NavigationStack (ActivityView → push EventHubView)
-   ├─ « ＋ »              → .fullScreenCover(CreateEventFlow)
-   └─ WKFloatingNavBar (overlay via .safeAreaInset(edge: .bottom))
+   ├─ Créer depuis l’accueil Événements → CreateEventFlow
+   └─ TabView natif → Événements · Activité
         Profil   → avatar en haut à gauche → sheet
         Réglages → WKCircleButton en haut à droite → push
 ```
@@ -70,11 +70,28 @@ WakeveRootView
 Règles :
 
 - **`AppRouter`** (`@Observable`), un par zone, détient `path: [IosRoute]` et `presentedModule: EventModule?`. Deep links, notifications push et liens d'invitation passent tous par `router.open(_ route: IosRoute)`.
-- La **barre flottante** est visible uniquement à la racine de chaque zone ; elle se masque dès qu'on descend dans une pile ou qu'une sheet est présentée.
-- Barre personnalisée plutôt que `TabView` : le « ＋ » central ouvre un cover, pas un onglet.
+- Le `TabView` du shell possède deux onglets, **Événements** et **Activité**. Il reste visible en navigation principale, y compris dans un événement et son sondage. Sur iOS 26 et versions ultérieures, le système applique Liquid Glass et conserve la barre déployée au défilement. Les présentations modales suivent les conventions iOS.
+- L’action de création se trouve à l’accueil Événements. Le choix d’une disponibilité et l’envoi du bulletin appartiennent au sondage.
 - **Onglet Explorer supprimé** ; ses modèles d'événements migrent dans `CreateEventFlow`.
 - **Onglet Messages supprimé** en tant que tel ; les conversations vivent dans leur événement et remontent dans Activité.
 - `enum WakeveTab` remplacé par `enum AppZone { case events, activity }`.
+
+### 4.1 Navigation globale native — évolution de la couche 2
+
+La proposition Swarm DAO **#50** (`product-feature`) porte cette évolution du shell iOS. Le prototype a reçu l’accord produit le 4 décembre 2026. À son enregistrement, la proposition est ouverte à la délibération (`open`).
+
+**Problème (`problemStatement`).** Un participant en plein vote doit quitter sa fiche pour rejoindre Activité puis retrouver l’événement et le créneau. Garder les deux onglets accessibles permet de consulter les actions demandées par ses groupes et de reprendre son bulletin au même endroit.
+
+**Critères de recette (`acceptanceCriteria`).**
+
+1. L’accueil, le hub, le sondage et Activité affichent les deux mêmes onglets système dans le même ordre. Le défilement conserve les deux destinations accessibles.
+2. Depuis le sondage, choisir une réponse, ouvrir Activité et revenir dans Événements ramène au même créneau avec la réponse saisie. Le compteur des actions à traiter et l’état du bulletin ne changent pas du seul fait de cette navigation.
+3. Le même aller-retour fonctionne hors connexion pour un événement déjà disponible sur l’appareil. L’envoi du bulletin reste une action explicite.
+4. La création d’un événement reste accessible depuis l’accueil. Profil, réglages et liens d’entrée existants continuent d’ouvrir leur destination.
+
+**Mesures (`successMetrics`).** Deux appuis pour consulter Activité et reprendre le sondage. Zéro perte de sélection et zéro envoi implicite sur le parcours de recette, en ligne comme hors connexion.
+
+**Retour arrière (`rollbackConditions`).** Rétablir le shell précédent si un changement d’onglet perd la réponse en cours, provoque un envoi involontaire ou rend un parcours de vote ou de création inaccessible.
 
 ## 5. Écrans
 
@@ -187,7 +204,7 @@ En mode sombre, valeurs explicites définies dans `Theme/WK.swift` (`WK.Status`)
 | `WKChip` | Suggestion ou filtre, état sélectionné |
 | `WKModuleTile` | Tuile du hub (icône, titre, résumé, état, mise en évidence) |
 | `WKModuleSheet` | Gabarit standard des sheets de module |
-| `WKFloatingNavBar` | Barre flottante 3 zones ; `.glassEffect` iOS 26, `.regularMaterial` sinon ; badge Activité |
+| `TabView` du shell | Deux destinations globales et badge des actions à traiter sur Activité. Rendu natif par version iOS. |
 | `WKCircleButton` | Bouton rond de chrome (retour, réglages, plus) en verre |
 | `WKImmersiveScaffold` | Conteneur du mode immersif |
 

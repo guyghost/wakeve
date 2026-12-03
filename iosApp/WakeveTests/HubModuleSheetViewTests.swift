@@ -383,10 +383,11 @@ final class HubModuleSheetViewTests: XCTestCase {
         XCTAssertFalse(view.contains("NavigationStack"), "Le formulaire legacy porte déjà sa pile de navigation.")
     }
 
-    func testContentViewPresentsTheSheetAndFallsBackAfterDismissal() throws {
+    func testContentViewPushesTheModuleAndFallsBackAfterDismissal() throws {
         let content = try source("src/Views/App/ContentView.swift")
         XCTAssertTrue(content.contains("@State private var hubSheet = HubSheetLifecycle()"))
-        XCTAssertTrue(content.contains(".sheet(item: hubSheetBinding, onDismiss: finishHubModuleSheet)"))
+        XCTAssertTrue(content.contains(".navigationDestination(item: hubSheetBinding)"))
+        XCTAssertTrue(content.contains("if isClosing { finishHubModuleSheet() }"))
         XCTAssertTrue(content.contains("hubModuleSheet(presented.module, for: event).id(event.id)"), "Sheet recréée pour un autre événement.")
         guard let route = content.range(of: "private func performHubRoute(_ route: EventHubRoute, for event: Event)") else {
             return XCTFail("performHubRoute")
@@ -424,19 +425,29 @@ final class HubModuleSheetViewTests: XCTestCase {
     }
 
     /// Toute navigation hors du hub ferme la sheet sans repli (revue I1–I3).
-    func testNavigationAwayFromTheHubDismissesTheSheet() throws {
+    func testExplicitNavigationReleasesTheHubModuleButSwitchingTabsKeepsIt() throws {
         let content = squashed(try source("src/Views/App/ContentView.swift"))
         guard let deepLink = content.range(of: "private func handleDeepLinkNavigation(_ route: IosRoute)") else {
             return XCTFail("handleDeepLinkNavigation")
         }
-        let handler = String(content[deepLink.lowerBound...].prefix(600))
-        let dismissCall = try XCTUnwrap(handler.range(of: "dismissHubModuleSheet()"))
+        let switchRoute = try XCTUnwrap(content.range(of: "switch route {", range: deepLink.upperBound..<content.endIndex))
+        let handler = String(content[deepLink.lowerBound..<switchRoute.lowerBound])
         let preRoute = try XCTUnwrap(handler.range(of: "AppRouter.preRoute("))
-        XCTAssertLessThan(dismissCall.lowerBound, preRoute.lowerBound, "La sheet se ferme avant le pré-aiguillage.")
-        XCTAssertTrue(handler.contains("redesignRouter.presentation = hubSheet.routerPresentation(redesignRouter.presentation)"))
+        let globalOnly = try XCTUnwrap(handler.range(of: "guard let route = shellRoute else {"))
+        XCTAssertLessThan(preRoute.lowerBound, globalOnly.lowerBound)
+        XCTAssertTrue(handler.contains("if let presentation = redesignRouter.presentation { dismissHubModuleSheet()"))
+        XCTAssertTrue(handler.contains("hubSheet.routerPresentation(presentation)"))
+        let redirect = try XCTUnwrap(handler.range(of: "return }"))
+        XCTAssertFalse(handler[..<redirect.lowerBound].contains("eventDayPresentation = nil"))
+        XCTAssertTrue(handler[redirect.upperBound...].contains("dismissHubModuleSheet()"))
         XCTAssertTrue(content.contains(".onChange(of: selectedEvent?.id) { _, id in hubSheet.selectedEventChanged(to: id) }"))
         XCTAssertTrue(content.contains(".onChange(of: currentView) { _, view in if view != .eventDetail { releaseHubSheetHost() } }"))
-        XCTAssertTrue(content.contains(".onChange(of: redesignRouter.zone) { _, zone in dismissHubModuleSheet()"))
+        let change = try XCTUnwrap(content.range(of: ".onChange(of: redesignRouter.zone)"))
+        let sheet = try XCTUnwrap(content.range(of: ".sheet(item: $redesignRouter.presentation)", range: change.upperBound..<content.endIndex))
+        XCTAssertFalse(content[change.lowerBound..<sheet.lowerBound].contains("dismissHubModuleSheet()"))
+        let activityTarget = try XCTUnwrap(content.range(of: "private func openActivityTarget(_ target: ActivityTarget)"))
+        let eventsTab = try XCTUnwrap(content.range(of: "redesignRouter.zone = .events", range: activityTarget.upperBound..<content.endIndex))
+        XCTAssertTrue(content[activityTarget.upperBound..<eventsTab.lowerBound].contains("dismissHubModuleSheet()"))
         XCTAssertTrue(content.contains("onBack: { dismissHubModuleSheet() invitationLandingEventId = nil currentView = .eventList }"))
         XCTAssertTrue(content.contains("private func dismissHubModuleSheet() { hubSheet.dismiss() }"))
     }

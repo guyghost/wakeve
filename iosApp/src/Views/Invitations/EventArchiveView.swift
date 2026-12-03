@@ -210,7 +210,6 @@ struct EventArchiveView: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .tabBar)
         .task { await viewModel.reload() }
     }
 

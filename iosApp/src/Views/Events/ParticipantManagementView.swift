@@ -117,7 +117,6 @@ struct ParticipantManagementView: View {
                     bottomActionBar
                 }
             }
-        .toolbar(.hidden, for: .tabBar)
         .onAppear {
             loadParticipants()
         }

@@ -80,7 +80,6 @@ struct ScenarioOrganizationView: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomComparisonBar
         }

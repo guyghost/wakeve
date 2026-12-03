@@ -1,52 +1,12 @@
 import SwiftUI
 
-/// Zone Activité de la refonte (couche 6, #47) : possède le modèle de vue (créé une seule fois par
-/// montage), le recharge à chaque entrée dans la zone (`reloadToken`) et publie le badge.
-/// Paramètres de shell (`reloadToken`, `onRootStateChange`) ; toujours à sa racine (aucun détail poussé).
+/// Le modèle appartient au shell pour tenir le badge à jour même avant la première visite.
 struct ActivityView: View {
-    @StateObject private var viewModel: ActivityViewModel
-    /// Badge de la barre flottante : éléments « À traiter » (actions seulement, spec §5.4).
-    @Binding var actionCount: Int
-    var reloadToken: Int = 0
-    var onRootStateChange: ((Bool) -> Void)? = nil
-    /// Filtre demandé (lien profond `wakeve://notifications`), appliqué à chaque nouvelle demande.
-    var initialFilter: ActivityFilter = .toDo
-    var filterRequestID: Int = 0
+    @ObservedObject var viewModel: ActivityViewModel
     let onOpen: (ActivityTarget) -> Void
-
-    init(
-        userId: String,
-        actionCount: Binding<Int>,
-        reloadToken: Int = 0,
-        onRootStateChange: ((Bool) -> Void)? = nil,
-        initialFilter: ActivityFilter = .toDo,
-        filterRequestID: Int = 0,
-        onOpen: @escaping (ActivityTarget) -> Void
-    ) {
-        let seenStore = UserDefaultsActivitySeenStore(userId: userId)
-        _viewModel = StateObject(wrappedValue: ActivityViewModel(
-            viewerId: userId, source: SharedActivitySource(seenStore: seenStore), seenStore: seenStore
-        ))
-        _actionCount = actionCount
-        self.reloadToken = reloadToken
-        self.onRootStateChange = onRootStateChange
-        self.initialFilter = initialFilter
-        self.filterRequestID = filterRequestID
-        self.onOpen = onOpen
-    }
 
     var body: some View {
         ActivityFeedView(viewModel: viewModel, onOpen: open)
-            .task {
-                viewModel.filter = initialFilter
-                await viewModel.reload()
-            }
-            .onAppear { onRootStateChange?(true) }
-            .onChange(of: reloadToken) { _, _ in
-                Task { await viewModel.reload() }
-            }
-            .onChange(of: filterRequestID) { _, _ in viewModel.filter = initialFilter }
-            .onChange(of: viewModel.toDoCount, initial: true) { _, count in actionCount = count }
     }
 
     private func open(_ entry: ActivityEntry) {

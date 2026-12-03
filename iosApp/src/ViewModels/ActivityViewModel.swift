@@ -32,6 +32,11 @@ final class ActivityViewModel: ObservableObject {
         self.now = now
     }
 
+    convenience init(userId: String) {
+        let seenStore = UserDefaultsActivitySeenStore(userId: userId)
+        self.init(viewerId: userId, source: SharedActivitySource(seenStore: seenStore), seenStore: seenStore)
+    }
+
     func reload() async {
         generation += 1
         let token = generation

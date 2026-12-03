@@ -1,58 +1,34 @@
 import XCTest
 import SwiftUI
+import Shared
 @testable import Wakeve
 
 @MainActor
 final class RedesignShellTests: XCTestCase {
 
-    func testNavBarShowsOnlyAtZoneRoots() {
-        typealias Shell = RedesignShellView<EmptyView, EmptyView>
-        XCTAssertTrue(Shell.showsNavBar(zone: .events, eventsAtRoot: true, activityAtRoot: false))
-        XCTAssertFalse(Shell.showsNavBar(zone: .events, eventsAtRoot: false, activityAtRoot: true))
-        XCTAssertTrue(Shell.showsNavBar(zone: .activity, eventsAtRoot: false, activityAtRoot: true))
-        XCTAssertFalse(
-            Shell.showsNavBar(zone: .activity, eventsAtRoot: true, activityAtRoot: false),
-            "Activité hors racine (détail poussé ou mode sélection) : la barre se retire."
-        )
+    func testTheShellOwnsTwoSystemTabsAndAnIndependentCreateAction() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let shell = try String(contentsOf: root.appendingPathComponent("src/Views/App/RedesignShellView.swift"),
+                               encoding: .utf8)
+        XCTAssertTrue(shell.contains("TabView(selection: $router.zone)"))
+        XCTAssertTrue(shell.contains("value: AppZone.events"))
+        XCTAssertTrue(shell.contains("value: AppZone.activity"))
+        XCTAssertTrue(shell.contains(".tabBarMinimizeBehavior(.never)"))
+        XCTAssertTrue(shell.contains(".badge(activityBadge)"))
+        XCTAssertTrue(shell.contains("action: onCreate"))
+        XCTAssertFalse(shell.contains("WKFloatingNavBar("))
     }
 
-    func testNavBarAnimationIsScopedToTheBar() throws {
-        let source = try String(
-            contentsOf: URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("src/Views/App/RedesignShellView.swift"),
-            encoding: .utf8
-        )
-        guard let inset = source.range(of: ".safeAreaInset(edge: .bottom") else {
-            return XCTFail("Inset de la barre introuvable")
+    func testEventRoutesAllowTheGlobalTabsToRemainVisible() throws {
+        let views = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("src/Views")
+        for path in [
+            "Polls/PollVotingView.swift", "Events/ParticipantManagementView.swift",
+            "Events/ScenarioOrganizationView.swift", "Events/TransportPlanningView.swift"
+        ] {
+            let source = try String(contentsOf: views.appendingPathComponent(path), encoding: .utf8)
+            XCTAssertFalse(source.contains(".toolbar(.hidden, for: .tabBar)"), path)
         }
-        let beforeInset = String(source[..<inset.lowerBound])
-        XCTAssertFalse(beforeInset.contains(".animation("), "Le basculement de zone ne doit pas être animé.")
-        let insetBody = String(source[inset.lowerBound...].prefix(900))
-        XCTAssertTrue(insetBody.contains(".animation("), "Seule la barre anime son apparition.")
-    }
-
-    func testActivityZoneReloadsAndReportsItsRootState() throws {
-        let source = try contentViewSource()
-        guard let start = source.range(of: "private var redesignChrome: some View") else {
-            return XCTFail("redesignChrome introuvable")
-        }
-        let body = String(source[start.lowerBound...].prefix(2500))
-        XCTAssertTrue(body.contains("activityAtRoot: activityAtRoot"))
-        XCTAssertTrue(body.contains("reloadToken: activityReloadToken"))
-        XCTAssertTrue(body.contains("activityReloadToken += 1"))
-
-        // Couche 6 : la zone Activité affiche `ActivityView` (l'Inbox legacy est supprimée en couche 9).
-        XCTAssertTrue(body.contains("ActivityView("))
-        let activity = try String(
-            contentsOf: URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("src/Views/Activity/ActivityView.swift"),
-            encoding: .utf8
-        )
-        XCTAssertTrue(activity.contains("var reloadToken: Int = 0"))
-        XCTAssertTrue(activity.contains("var onRootStateChange: ((Bool) -> Void)? = nil"))
-        XCTAssertTrue(activity.contains(".onChange(of: reloadToken)"))
     }
 
     func testHeaderShowsOnlyAtEventsRoot() {
@@ -61,35 +37,68 @@ final class RedesignShellTests: XCTestCase {
         XCTAssertFalse(RedesignShellView<EmptyView, EmptyView>.showsHeader(zone: .activity, eventsAtRoot: true))
     }
 
-    func testShellRendersSmoke() throws {
+    func testSwitchingFromAnOfflinePollToActivityAndBackPreservesItsUnsentResponse() async throws {
         let router = AppRouter()
+        let event = EventFactory.polling
+        let slotID = try XCTUnwrap(event.proposedSlots.first?.id)
+        let firstVisit = expectation(description: "Poll displayed")
+        let activityVisit = expectation(description: "Activity displayed")
+        let returnVisit = expectation(description: "Poll displayed again")
+        var awaitingPoll: XCTestExpectation? = firstVisit
+        var ballot: Binding<[String: PollVote]>?
         let shell = RedesignShellView(
             router: router,
-            eventsAtRoot: true,
-            activityAtRoot: true,
+            eventsAtRoot: false,
             activityBadge: 2,
-            userId: "u1",
-            userName: "Léa Martin",
-            onCreate: {},
-            events: { Text("EVENTS") },
-            activity: { Text("ACTIVITY") }
+            userId: "offline-participant",
+            userName: nil,
+            onCreate: { XCTFail("Switching tabs should not start event creation") },
+            events: {
+                OfflinePollFixture(event: event) { votes in
+                    ballot = votes
+                    awaitingPoll?.fulfill()
+                    awaitingPoll = nil
+                }
+            },
+            activity: { Text("Activity").onAppear { activityVisit.fulfill() } }
         )
         let host = UIHostingController(rootView: shell)
-        let size = host.sizeThatFits(in: CGSize(width: 390, height: 844))
-        XCTAssertGreaterThan(size.height, 0)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            previousKeyWindow?.makeKey()
+        }
+
+        await fulfillment(of: [firstVisit], timeout: 5)
+        let firstBallot = try XCTUnwrap(ballot)
+        XCTAssertTrue(firstBallot.wrappedValue.isEmpty)
+        firstBallot.wrappedValue[slotID] = .maybe
+        ballot = nil
+        router.zone = .activity
+        await fulfillment(of: [activityVisit], timeout: 5)
+
+        awaitingPoll = returnVisit
+        router.zone = .events
+        await fulfillment(of: [returnVisit], timeout: 5)
+        let restored = try XCTUnwrap(ballot).wrappedValue
+        XCTAssertEqual(restored, [slotID: .maybe])
     }
 
-    func testShellUsesWKChromeAndKeepsZonesMounted() throws {
-        let source = try String(
-            contentsOf: URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("src/Views/App/RedesignShellView.swift"),
-            encoding: .utf8
-        )
-        XCTAssertTrue(source.contains("WKFloatingNavBar("))
-        XCTAssertTrue(source.contains("WKCircleButton("))
-        XCTAssertTrue(source.contains(".accessibilityHidden(router.zone != .events)"), "La zone inactive reste montée mais masquée.")
-        XCTAssertTrue(source.contains(".accessibilityHidden(router.zone != .activity)"))
+    private struct OfflinePollFixture: View {
+        let event: Wakeve.Event
+        let didAppear: (Binding<[String: PollVote]>) -> Void
+        @State private var votes: [String: PollVote] = [:]
+
+        var body: some View {
+            PollVotingContentView(event: event, votes: $votes, isLoading: false, hasVoted: false,
+                                  onSubmitVotes: { XCTFail("Switching tabs must not submit an incomplete ballot") },
+                                  onBack: { XCTFail("Switching tabs must not dismiss the poll") })
+                .onAppear { didAppear($votes) }
+        }
     }
 
     private func contentViewSource() throws -> String {
@@ -271,7 +280,7 @@ final class RedesignShellTests: XCTestCase {
             return XCTFail("redesignChrome introuvable")
         }
         let chrome = String(source[start.lowerBound...].prefix(1200))
-        XCTAssertTrue(chrome.contains("homeTabContent"))
+        XCTAssertTrue(chrome.contains("eventsNavigationContent"))
         XCTAssertTrue(chrome.contains(".safeAreaInset(edge: .top, spacing: 0)"), "Le retour ne recouvre pas le contenu de l'écran.")
         XCTAssertTrue(chrome.contains("redesignBackBar"))
         XCTAssertTrue(chrome.contains(".environment(\\.redesignBackAction, redesignToolbarBackAction)"))
