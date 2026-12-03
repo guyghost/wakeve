@@ -146,6 +146,6 @@ struct EventDayModel: Equatable {
 }
 
 /// Jour J présenté en plein écran (`AuthenticatedView`).
-struct EventDayPresentation: Identifiable, Equatable {
+struct EventDayPresentation: Identifiable, Hashable {
     let id: String
 }

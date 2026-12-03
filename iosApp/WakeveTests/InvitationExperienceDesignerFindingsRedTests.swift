@@ -223,7 +223,7 @@ final class InvitationExperienceDesignerFindingsRedTests: XCTestCase {
         XCTAssertFalse(information.contains("requestAuthorization"))
     }
 
-    func testInformationAudienceAndArchiveOwnSingleChromeWithAudienceReasonAdjacentToCTA() throws {
+    func testEventDetailsKeepGlobalTabsAndAudienceReasonAdjacentToCTA() throws {
         let information = try readProjectFile("iosApp/src/Views/Invitations/EventInformationView.swift")
         let audience = try readProjectFile("iosApp/src/Views/Invitations/EventAudienceView.swift")
         let archive = try readProjectFile("iosApp/src/Views/Invitations/EventArchiveView.swift")
@@ -233,9 +233,9 @@ final class InvitationExperienceDesignerFindingsRedTests: XCTestCase {
             ("Audience", audience),
             ("Archive", archive)
         ] {
-            XCTAssertTrue(
+            XCTAssertFalse(
                 source.contains(".toolbar(.hidden, for: .tabBar)"),
-                "\(surface) must hide the app tab bar so the route owns one navigation/action chrome layer."
+                "\(surface) must preserve the global Events and Activity tabs."
             )
         }
 
@@ -541,7 +541,20 @@ final class InvitationExperienceDesignerFindingsRedTests: XCTestCase {
         )
     }
 
-    func testStudioRouteOwnsSingleChromeAndKeepsPrimaryActionInsideAccessibilitySafeArea() throws {
+    func testReturningToStudioObservesThePendingReceiptWithoutResubmitting() throws {
+        let studio = try readProjectFile("iosApp/src/Views/Invitations/EventCreationStudioView.swift")
+        XCTAssertTrue(studio.contains(".onAppear {\n            viewModel.resumeSyncObservation()"))
+        let resume = sourceSlice(studio, from: "func resumeSyncObservation()", to: "private func consumeSyncResult(")
+        XCTAssertTrue(resume.contains("guard syncObservationTask == nil"))
+        XCTAssertTrue(resume.contains("CreationStudioStateDetachedPendingSync"))
+        XCTAssertTrue(resume.contains("CreationStudioStatePendingSync"))
+        XCTAssertTrue(resume.contains("aggregateOwner.loadSyncBinding"))
+        XCTAssertTrue(resume.contains("observeSync(binding)"))
+        XCTAssertFalse(resume.contains("executeCommit("))
+        XCTAssertFalse(resume.contains("confirmPreviewCommit("))
+    }
+
+    func testStudioRouteKeepsGlobalTabsAndPrimaryActionInsideAccessibilitySafeArea() throws {
         let studio = try readProjectFile("iosApp/src/Views/Invitations/EventCreationStudioView.swift")
         let root = try readProjectFile("iosApp/src/Views/App/ContentView.swift")
         let creationRoute = sourceSlice(
@@ -550,9 +563,9 @@ final class InvitationExperienceDesignerFindingsRedTests: XCTestCase {
             to: "case .eventDetail:"
         )
 
-        XCTAssertTrue(
+        XCTAssertFalse(
             studio.contains(".toolbar(.hidden, for: .tabBar)"),
-            "Studio must explicitly hide the app tab bar so its own bottom action does not create double chrome."
+            "The creation flow keeps the global tabs alongside its local primary action."
         )
         XCTAssertTrue(
             studio.contains("dynamicTypeSize.isAccessibilitySize"),
@@ -563,8 +576,8 @@ final class InvitationExperienceDesignerFindingsRedTests: XCTestCase {
             "The primary action must remain above the device safe area at accessibility3/5."
         )
         XCTAssertFalse(
-            creationRoute.contains(".toolbar(.visible, for: .tabBar)"),
-            "The production Studio route must not re-enable app chrome around the editor."
+            creationRoute.contains(".toolbar(.hidden, for: .tabBar)"),
+            "The Studio route preserves global navigation."
         )
     }
 

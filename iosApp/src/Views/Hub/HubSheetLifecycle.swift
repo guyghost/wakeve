@@ -10,7 +10,7 @@ import Foundation
 /// - Une présentation du routeur (profil, réglages) demandée pendant la fermeture attend la fin de celle-ci :
 ///   la présenter pendant que la sheet du hub se ferme échouerait.
 struct HubSheetLifecycle: Equatable {
-    struct Presented: Equatable, Identifiable {
+    struct Presented: Hashable, Identifiable {
         let module: HubModule
         let eventId: String
         /// Clé de `.sheet(item:)` : un autre événement ou un autre module recrée la sheet.

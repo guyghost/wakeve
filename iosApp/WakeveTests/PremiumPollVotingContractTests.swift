@@ -2,6 +2,23 @@ import XCTest
 @testable import Wakeve
 
 final class PremiumPollVotingContractTests: XCTestCase {
+    func testReturningToAnOpenPollPreservesDraftAndDoesNotReplayTheOfflineJournal() throws {
+        let poll = try readProjectFile("iosApp/src/Views/Polls/PollVotingView.swift")
+        let appearance = slice(poll, from: ".onAppear {", to: ".alert(")
+        let guardRange = try XCTUnwrap(appearance.range(of: "guard !didRestoreBallot"))
+        let mark = try XCTUnwrap(appearance.range(of: "didRestoreBallot = true"))
+        let load = try XCTUnwrap(appearance.range(of: "restoreSavedVotes()"))
+        let journal = try XCTUnwrap(appearance.range(of: "rehydrateBallotJournal()"))
+        XCTAssertLessThan(guardRange.lowerBound, mark.lowerBound)
+        XCTAssertLessThan(mark.lowerBound, load.lowerBound)
+        XCTAssertLessThan(mark.lowerBound, journal.lowerBound)
+
+        let route = try readProjectFile("iosApp/src/Views/App/ContentView.swift")
+        let votingRoute = slice(route, from: "case .pollVoting:", to: "case .pollResults:")
+        XCTAssertTrue(votingRoute.contains(".id(PollVotingView.SessionID("),
+                      "A different ballot owner or event must receive a fresh draft.")
+    }
+
     func testPollVotingUsesOneQuestionFlow() throws {
         let source = try readProjectFile("iosApp/src/Views/Polls/PollVotingView.swift")
         let content = slice(source, from: "struct PollVotingContentView", to: "// MARK: - Vote Guide Row")

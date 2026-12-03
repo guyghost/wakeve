@@ -4,6 +4,12 @@ import Shared
 /// Poll voting view inspired by Apple Invites
 /// Features: Clean design, card-based time slots, clear voting options
 struct PollVotingView: View {
+    struct SessionID: Hashable {
+        let eventID: String
+        let participantID: String
+        let revision: Int64
+    }
+
     let event: Event
     let repository: EventRepositoryInterface
     let journal: DatabaseBallotCommandJournal
@@ -22,6 +28,7 @@ struct PollVotingView: View {
     @State private var pendingCommand: PollBallotContract.CommitCompleteBallotCommand?
     @State private var pendingReceipt: PollBallotContract.Receipt?
     @State private var ballotRetryAvailable = false
+    @State private var didRestoreBallot = false
 
     var body: some View {
         PollVotingContentView(
@@ -37,7 +44,12 @@ struct PollVotingView: View {
         )
         .onAppear {
             votingClosed = repository.isDeadlinePassed(deadline: event.deadline)
-            checkExistingVotes()
+            hasVoted = repository.hasCompleteBallot(eventId: event.id, participantId: participantId)
+            // A tab switch reappears in the same ballot, possibly with an unsent choice
+            // or a submission already in flight. Restore only when opening this ballot.
+            guard !didRestoreBallot else { return }
+            didRestoreBallot = true
+            restoreSavedVotes()
             Task { await rehydrateBallotJournal() }
         }
         .alert(String(localized: "common.error"), isPresented: $showError) {
@@ -72,14 +84,9 @@ struct PollVotingView: View {
         }
     }
 
-    private func checkExistingVotes() {
+    private func restoreSavedVotes() {
         if let poll = repository.getPoll(eventId: event.id) {
             if let participantVoteMap = poll.votes[participantId] {
-                hasVoted = repository.hasCompleteBallot(
-                    eventId: event.id,
-                    participantId: participantId
-                )
-
                 votes = participantVoteMap.reduce(into: [String: PollVote]()) { result, entry in
                     switch entry.value {
                     case .yes:
@@ -494,7 +501,6 @@ struct PollVotingContentView: View {
                 .padding(.bottom, hasVoted ? 36 : 118)
             }
         }
-        .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .top, spacing: 0) {
             toolbar
         }

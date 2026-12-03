@@ -34,6 +34,7 @@ final class EventCreationStudioViewModel: ObservableObject {
     private let existingArtwork: (any Artwork)?
     private let deadline: String
     private var syncObservationTask: Task<Void, Never>?
+    private var didRestorePersistedSync = false
 
     init(
         eventId: String? = nil,
@@ -639,6 +640,7 @@ final class EventCreationStudioViewModel: ObservableObject {
         while !Task.isCancelled {
             do {
                 let result = try await syncOwner.observe(binding: binding)
+                try Task.checkCancellation()
                 consumeSyncResult(result, binding: binding)
                 if result is CreationStudioSyncResultPending {
                     try await Task.sleep(nanoseconds: 1_000_000_000)
@@ -648,6 +650,7 @@ final class EventCreationStudioViewModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
+                guard !Task.isCancelled else { return }
                 consumeSyncFailure(binding, error: .repositoryUnavailable)
                 return
             }
@@ -655,6 +658,8 @@ final class EventCreationStudioViewModel: ObservableObject {
     }
 
     private func restorePersistedSync() async {
+        guard !Task.isCancelled, !didRestorePersistedSync else { return }
+        didRestorePersistedSync = true
         guard let persistedEvent else { return }
         func repositoryInconsistent(operationId: String, committedRevision: Int64) {
             let stableCode = PollBallotContract.FailureCode.repositoryInconsistent
@@ -730,6 +735,35 @@ final class EventCreationStudioViewModel: ObservableObject {
     func cancelSyncObservation() {
         syncObservationTask?.cancel()
         syncObservationTask = nil
+    }
+
+    /// Revenir dans l’onglet reprend uniquement l’observation de la commande déjà enregistrée.
+    func resumeSyncObservation() {
+        guard syncObservationTask == nil else { return }
+        if !didRestorePersistedSync {
+            syncObservationTask = Task { [weak self] in
+                await self?.restorePersistedSync()
+            }
+            return
+        }
+        let binding: CreationStudioSyncBinding
+        if let pending = studioState as? CreationStudioStateDetachedPendingSync {
+            binding = pending.binding
+        } else if let pending = studioState as? CreationStudioStatePendingSync {
+            guard let stored = aggregateOwner.loadSyncBinding(eventId: pending.eventId, operationId: pending.operationId) else {
+                projectRepositoryInconsistentSyncFailure(
+                    eventId: pending.eventId, committedRevision: pending.committedRevision,
+                    operationId: pending.operationId, envelope: pending.envelope
+                )
+                return
+            }
+            binding = stored
+        } else {
+            return
+        }
+        syncObservationTask = Task { [weak self] in
+            await self?.observeSync(binding)
+        }
     }
 
     private func consumeSyncResult(
@@ -1057,7 +1091,9 @@ struct EventCreationStudioView: View {
                 .background(.bar)
             }
         }
-        .toolbar(.hidden, for: .tabBar)
+        .onAppear {
+            viewModel.resumeSyncObservation()
+        }
         .onDisappear {
             viewModel.cancelSyncObservation()
         }
