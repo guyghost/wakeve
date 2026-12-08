@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { page } from '$app/stores'
+  import { page } from '$app/state'
   import type { UserDTO } from '$lib/types/api'
   import Avatar from '$lib/components/atoms/Avatar.svelte'
   import Button from '$lib/components/atoms/Button.svelte'
@@ -14,7 +14,7 @@
   const { user, onlogout }: Props = $props()
 
   let mobileMenuOpen = $state(false)
-  const currentPath = $derived($page.url.pathname)
+  const currentPath = $derived(page.url.pathname)
   const unread = $derived($unreadCount)
   const unreadBadge = $derived(unread > 99 ? '99+' : unread > 0 ? String(unread) : '')
 
@@ -26,7 +26,7 @@
 
   // Refresh the unread badge on mount and on every navigation.
   $effect(() => {
-    void $page.url.pathname
+    void page.url.pathname
     void refreshUnreadCount()
   })
 

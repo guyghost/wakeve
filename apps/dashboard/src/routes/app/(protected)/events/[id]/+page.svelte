@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { page } from '$app/stores'
+  import { page } from '$app/state'
   import { createActor } from 'xstate'
   import { onDestroy } from 'svelte'
   import { eventDetailMachine } from '$lib/machines/eventDetail.machine'
@@ -22,7 +22,7 @@
   import { formatSlotLabel } from '$lib/utils/slot'
 
   const { snapshot: authSnapshot } = useAuth()
-  const eventId = $page.params.id ?? ''
+  const eventId = page.params.id ?? ''
 
   const actor = createActor(eventDetailMachine, { input: { eventId } })
   let snapshot = $state(actor.getSnapshot())

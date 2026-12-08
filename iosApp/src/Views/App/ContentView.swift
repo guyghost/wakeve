@@ -78,6 +78,7 @@ struct ContentView: View {
             } else if authStateManager.isAuthenticated {
                 if let user = authStateManager.currentUser {
                     AuthenticatedView(userId: user.id)
+                        .id(user.id)
                 } else {
                     ErrorView(message: "Authentication error: no user data", onRetry: {
                         Task {
@@ -187,10 +188,8 @@ struct AuthenticatedView: View {
     @AppStorage("iosInvitationExperienceV1") private var iosInvitationExperienceV1 = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var redesignRouter = AppRouter()
-    @State private var activityAtRoot = true
     @State private var activityReloadToken = 0
-    /// Badge de la zone Activité de la refonte (couche 6, #47) : éléments « À traiter » (actions seulement).
-    @State private var activityToDoCount = 0
+    @StateObject private var activityViewModel: ActivityViewModel
     @State private var currentView: AppView = .eventList
     @State private var selectedEvent: Event?
     @State private var selectedCreationBaseRevision: Int64?
@@ -224,7 +223,7 @@ struct AuthenticatedView: View {
     /// Flux de création de la refonte (couche 7, #47) et brouillon à reprendre (nil : nouveau).
     @State private var showCreateEventFlow = false
     @State private var createFlowDraftId: String?
-    /// Jour J de la refonte (couche 8, #47), présenté en plein écran depuis le hub ou l'accueil.
+    /// Page Jour J de la zone Événements.
     @State private var eventDayPresentation: EventDayPresentation?
     
     // New state variables for PRD features
@@ -244,6 +243,11 @@ struct AuthenticatedView: View {
     @EnvironmentObject var authStateManager: AuthStateManager
     @EnvironmentObject private var deepLinkService: DeepLinkService
     @Environment(\.openURL) private var openURL
+
+    init(userId: String) {
+        self.userId = userId
+        _activityViewModel = StateObject(wrappedValue: ActivityViewModel(userId: userId))
+    }
 
     /// UI-only rollout control. Persisted aggregate writers, migrations and
     /// deletion fences remain installed regardless of this value.
@@ -267,14 +271,6 @@ struct AuthenticatedView: View {
         }
         .sheet(item: $invitationStudioPreview) { preview in
             InvitationStudioPreviewSheet(preview: preview)
-        }
-        .fullScreenCover(item: $eventDayPresentation) { presentation in
-            EventDayContainer(
-                eventId: presentation.id,
-                userId: userId,
-                onViewEvent: { viewEventFromEventDay(presentation.id) },
-                onClose: { eventDayPresentation = nil }
-            )
         }
         .confirmationDialog(
             String(localized: "common.delete"),
@@ -305,6 +301,9 @@ struct AuthenticatedView: View {
             openQAInvitationLandingIfRequested()
         }
 #endif
+        .onChange(of: hubSheet.isClosing) { _, isClosing in
+            if isClosing { finishHubModuleSheet() }
+        }
         .onChange(of: selectedEvent?.id) { _, id in hubSheet.selectedEventChanged(to: id) }
         .onChange(of: currentView) { _, view in
             if view != .eventDetail { releaseHubSheetHost() }
@@ -454,35 +453,22 @@ struct AuthenticatedView: View {
     private var redesignChrome: some View {
         RedesignShellView(
             router: redesignRouter,
-            eventsAtRoot: currentView == .eventList,
-            activityAtRoot: activityAtRoot,
-            activityBadge: activityToDoCount,
+            eventsAtRoot: currentView == .eventList && eventDayPresentation == nil,
+            activityBadge: activityViewModel.toDoCount,
             userId: userId,
             userName: authStateManager.currentUser?.name,
             onCreate: beginRedesignEventCreation,
             events: {
-                homeTabContent
-                    // Retour des écrans sans contrôle propre (barre flottante masquée hors racine).
+                eventsNavigationContent
                     .safeAreaInset(edge: .top, spacing: 0) { redesignBackBar }
                     .environment(\.redesignBackAction, redesignToolbarBackAction)
             },
             activity: {
-                ActivityView(
-                    userId: userId,
-                    actionCount: $activityToDoCount,
-                    reloadToken: activityReloadToken,
-                    onRootStateChange: { activityAtRoot = $0 },
-                    initialFilter: redesignRouter.activityFilter,
-                    filterRequestID: redesignRouter.activityFilterRequest,
-                    onOpen: openActivityTarget
-                )
+                ActivityView(viewModel: activityViewModel, onOpen: openActivityTarget)
             }
         )
         .onChange(of: redesignRouter.zone) { _, zone in
-            dismissHubModuleSheet()
-            // Les deux zones restent montées : recharger l'Activité à chaque entrée.
             if zone == .activity { activityReloadToken += 1 }
-            if zone == .events { eventsHomeReloadToken += 1 }
         }
         .sheet(item: $redesignRouter.presentation) { presentation in
             // Une seule feuille possédée par le routeur : changer de présentation
@@ -504,6 +490,10 @@ struct AuthenticatedView: View {
                 }
             }
         }
+        .task(id: activityReloadToken) { await activityViewModel.reload() }
+        .onChange(of: redesignRouter.activityFilterRequest) { _, _ in
+            activityViewModel.filter = redesignRouter.activityFilter
+        }
         // Badge à jour quand un événement change ailleurs (vote depuis le hub, transition de cycle de vie),
         // au retour à la liste et au retour au premier plan.
         .onChange(of: eventsHomeReloadToken) { _, _ in activityReloadToken += 1 }
@@ -513,6 +503,35 @@ struct AuthenticatedView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { activityReloadToken += 1 }
+        }
+    }
+
+    /// La bibliothèque et le hub partagent une pile pour leurs pages de consultation.
+    /// Les autres écrans conservent leur navigation et leurs contrôles de retour existants.
+    @ViewBuilder
+    private var eventsNavigationContent: some View {
+        if currentView == .eventList || currentView == .eventDetail {
+            NavigationStack {
+                homeTabContent
+                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationDestination(item: $eventDayPresentation) { presentation in
+                        EventDayContainer(
+                            eventId: presentation.id,
+                            userId: userId,
+                            onViewEvent: { viewEventFromEventDay(presentation.id) },
+                            onClose: { eventDayPresentation = nil }
+                        )
+                        .toolbar(.hidden, for: .navigationBar)
+                    }
+                    .navigationDestination(item: hubSheetBinding) { presented in
+                        if let event = selectedEvent, event.id == presented.eventId {
+                            hubModuleSheet(presented.module, for: event).id(event.id)
+                                .toolbar(.hidden, for: .navigationBar)
+                        }
+                    }
+            }
+        } else {
+            homeTabContent
         }
     }
 
@@ -641,10 +660,10 @@ struct AuthenticatedView: View {
 
     // MARK: - Activité de la refonte (couche 6, #47)
 
-    /// Entrée du fil d'activité → zone Événements. Le changement de zone demande la fermeture des sheets
-    /// du hub (`onChange` de `redesignRouter.zone`) ; la navigation est différée dans une tâche `@MainActor`,
-    /// exécutée après la mise à jour en cours (sans attendre la fin de l'animation de fermeture).
+    /// Une ligne d’Activité choisit une nouvelle destination ; un appui sur l’onglet seul garde la précédente.
     private func openActivityTarget(_ target: ActivityTarget) {
+        dismissHubModuleSheet()
+        eventDayPresentation = nil
         redesignRouter.zone = .events
         Task { @MainActor in
             switch target {
@@ -730,9 +749,6 @@ struct AuthenticatedView: View {
         )
         // Un autre événement ouvert depuis le hub (lien profond) recrée son modèle de vue.
         .id(event.id)
-        .sheet(item: hubSheetBinding, onDismiss: finishHubModuleSheet) { presented in
-            hubModuleSheet(presented.module, for: event).id(event.id)
-        }
     }
 
     /// Tuiles du hub → écrans existants ; leurs gardes d'accès s'appliquent en plus du verrou de la tuile.
@@ -815,7 +831,7 @@ struct AuthenticatedView: View {
         .id(event.id)
     }
 
-    /// Jour J en plein écran (hub « C'est aujourd'hui », accueil « Voir le jour J »).
+    /// Jour J, accessible depuis le hub et la bibliothèque.
     private func openEventDay(_ eventId: String) {
         invitationLandingEventId = InvitationLandingRoute.marker(invitationLandingEventId, opening: eventId)
         dismissHubModuleSheet()
@@ -872,12 +888,12 @@ struct AuthenticatedView: View {
         )
     }
 
-    /// Navigation hors du hub (lien profond, flag, zone, retour, autre événement) : ferme la sheet sans repli.
+    /// Une autre destination explicite ferme l’aperçu sans appliquer son repli.
     private func dismissHubModuleSheet() {
         hubSheet.dismiss()
     }
 
-    /// Le hub quitte l'écran (autre écran, bascule du flag) : sa sheet ne recevra peut-être jamais `onDismiss`.
+    /// Le hub quitte la pile avant que le repli de son module ait pu être consommé.
     private func releaseHubSheetHost() {
         if let presentation = hubSheet.hostRemoved() {
             redesignRouter.presentation = presentation
@@ -1079,20 +1095,23 @@ struct AuthenticatedView: View {
             
         case .pollVoting:
             if let event = selectedEvent {
+                // Une reprise du journal peut se terminer après l’ouverture d’un autre sondage.
+                let close = {
+                    guard currentView == .pollVoting, selectedEvent?.id == event.id,
+                          selectedEvent?.aggregateRevision == event.aggregateRevision else { return }
+                    currentView = .eventDetail
+                }
                 PollVotingView(
                     event: event,
                     repository: repository,
                     journal: RepositoryProvider.shared.ballotCommandJournal,
                     participantId: userId,
-                    onVoteSubmitted: {
-                        currentView = .eventDetail
-                    },
-                    onBack: {
-                        currentView = .eventDetail
-                    }
+                    onVoteSubmitted: close,
+                    onBack: close
                 )
+                .id(PollVotingView.SessionID(eventID: event.id, participantID: userId, revision: event.aggregateRevision))
             }
-            
+
         case .pollResults:
             if let event = selectedEvent {
                 PollResultsView(
@@ -1705,18 +1724,22 @@ struct AuthenticatedView: View {
     }
 
     private func handleDeepLinkNavigation(_ route: IosRoute) {
-        invitationLandingEventId = nil
-        dismissHubModuleSheet()
         let shellRoute = AppRouter.preRoute(route, router: redesignRouter)
-        // Profil / réglages attendent la fermeture de la sheet du hub (`finishHubModuleSheet`).
-        redesignRouter.presentation = hubSheet.routerPresentation(redesignRouter.presentation)
         guard let route = shellRoute else {
-            // Route entièrement traitée par le shell de la refonte.
+            // Un lien vers Activité conserve la page Événements. Pour présenter le profil ou
+            // les réglages, libérer d’abord un éventuel formulaire ouvert dans un module.
+            if let presentation = redesignRouter.presentation {
+                dismissHubModuleSheet()
+                redesignRouter.presentation = hubSheet.routerPresentation(presentation)
+            }
             deepLinkService.clearPendingInvite()
             deepLinkService.clearPendingDeepLink()
             deepLinkService.resetNavigation()
             return
         }
+        invitationLandingEventId = nil
+        dismissHubModuleSheet()
+        eventDayPresentation = nil
         switch route {
         case .topLevel(.home):
             currentView = .eventList

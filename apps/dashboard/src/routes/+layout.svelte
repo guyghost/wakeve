@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { browser } from '$app/environment'
+  import { browser } from '$app/env'
   import '../app.css'
   import { createAuthActor } from '$lib/actors/auth.actor.svelte'
   import type { Snippet } from 'svelte'

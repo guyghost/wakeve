@@ -49,21 +49,15 @@ final class ActivityShellWiringTests: XCTestCase {
     // MARK: - Shell
 
     func testActivityZoneShowsTheActivityFeedWithItsOwnBadge() throws {
-        let body = try slice(after: "private var redesignChrome: some View", length: 2500)
-        XCTAssertTrue(body.contains("ActivityView("))
-        XCTAssertFalse(body.contains("InboxView("), "L'Inbox legacy est supprimée (couche 9).")
-        XCTAssertTrue(body.contains("activityBadge: activityToDoCount"))
-        XCTAssertTrue(body.contains("actionCount: $activityToDoCount"))
-        XCTAssertTrue(body.contains("initialFilter: redesignRouter.activityFilter"))
-        XCTAssertTrue(body.contains("filterRequestID: redesignRouter.activityFilterRequest"))
-        XCTAssertTrue(body.contains("onOpen: openActivityTarget"))
         let source = try contentViewSource()
-        XCTAssertTrue(source.contains("@State private var activityToDoCount = 0"))
-        XCTAssertFalse(source.contains("unreadInboxCount"), "Plus de compteur d'Inbox legacy (couche 9).")
+        XCTAssertTrue(source.contains("activityBadge: activityViewModel.toDoCount"))
+        XCTAssertTrue(source.contains("ActivityView(viewModel: activityViewModel, onOpen: openActivityTarget)"))
+        XCTAssertTrue(source.contains(".task(id: activityReloadToken)"), "The badge must load before visiting Activity.")
+        XCTAssertTrue(source.contains("await activityViewModel.reload()"))
+        XCTAssertTrue(source.contains(".onChange(of: redesignRouter.activityFilterRequest)"))
+        XCTAssertTrue(source.contains("activityViewModel.filter = redesignRouter.activityFilter"))
     }
 
-    /// Les deux zones restent montées : le badge se recharge quand l'accueil ou le hub changent, au
-    /// retour à la liste et au retour au premier plan (un vote fait ailleurs fait baisser le badge).
     func testActivityBadgeReloadsWhenEventsChangeElsewhere() throws {
         let body = try slice(after: "private var redesignChrome: some View", length: 4000)
         XCTAssertTrue(body.contains(".onChange(of: eventsHomeReloadToken) { _, _ in activityReloadToken += 1 }"))
@@ -72,7 +66,6 @@ final class ActivityShellWiringTests: XCTestCase {
         XCTAssertTrue(body.contains(".onChange(of: scenePhase) { _, phase in\n            if phase == .active { activityReloadToken += 1 }"))
         let source = try contentViewSource()
         XCTAssertTrue(source.contains("@Environment(\\.scenePhase) private var scenePhase"))
-        XCTAssertTrue(source.contains("/// Badge de la zone Activité de la refonte (couche 6, #47) : éléments « À traiter » (actions seulement)."))
     }
 
     func testOpeningAnActivityTargetSwitchesZoneThenNavigatesOnTheNextTurn() throws {

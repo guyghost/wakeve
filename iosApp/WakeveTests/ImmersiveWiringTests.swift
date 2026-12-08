@@ -37,7 +37,7 @@ final class ImmersiveWiringTests: XCTestCase {
 
     func testLandingActionsClearTheLandingThroughTheirOwnPath() throws {
         let source = try contentView
-        let landing = slice(source, from: "private func invitationLandingContent(for event: Event)", to: "/// Sheet présentée")
+        let landing = slice(source, from: "private func invitationLandingContent(for event: Event)", to: "private var hubSheetBinding:")
         XCTAssertTrue(landing.contains("InvitationLandingContainer("))
         XCTAssertTrue(landing.contains("onViewEvent: { invitationLandingEventId = nil }"), "« Voir l'événement » → hub.")
         XCTAssertTrue(landing.contains("handleHubPrimary(.vote, for: event)"), "« Voter » : même route que le hub.")
@@ -88,15 +88,14 @@ final class EventDayWiringTests: XCTestCase {
         return String(source[lower.lowerBound..<upper.lowerBound])
     }
 
-    func testEventDayIsAFullScreenCoverAfterTheExistingPresentations() throws {
+    func testEventDayOpensInsideTheEventsTab() throws {
         let source = try contentView
-        XCTAssertTrue(source.contains("@State private var eventDayPresentation: EventDayPresentation?"))
-        let studio = try XCTUnwrap(source.range(of: ".sheet(item: $invitationStudioPreview)"))
-        let cover = try XCTUnwrap(source.range(of: ".fullScreenCover(item: $eventDayPresentation)"))
-        XCTAssertLessThan(studio.lowerBound, cover.lowerBound, "Tranches des tests d'ancrage intactes.")
-        let block = slice(source, from: ".fullScreenCover(item: $eventDayPresentation)", to: ".confirmationDialog(")
-        XCTAssertTrue(block.contains("EventDayContainer("))
-        XCTAssertTrue(block.contains("viewEventFromEventDay("))
+        let stack = slice(source, from: "private var eventsNavigationContent:", to: "private var redesignBackDestination:")
+        XCTAssertTrue(stack.contains("NavigationStack"))
+        XCTAssertTrue(stack.contains(".navigationDestination(item: $eventDayPresentation)"))
+        XCTAssertTrue(stack.contains("EventDayContainer("))
+        XCTAssertTrue(stack.contains("viewEventFromEventDay("))
+        XCTAssertFalse(source.contains(".fullScreenCover(item: $eventDayPresentation)"))
     }
 
     func testEventDayOpensFromTheShell() throws {
@@ -104,7 +103,7 @@ final class EventDayWiringTests: XCTestCase {
         let open = slice(source, from: "private func openEventDay(_ eventId: String)", to: "private func viewEventFromEventDay(")
         XCTAssertFalse(open.contains("guard"), "Plus de flag de refonte à vérifier (couche 9).")
         XCTAssertTrue(open.contains("eventDayPresentation = EventDayPresentation(id: eventId)"))
-        let view = slice(source, from: "private func viewEventFromEventDay(", to: "/// Sheet présentée")
+        let view = slice(source, from: "private func viewEventFromEventDay(", to: "private var hubSheetBinding:")
         XCTAssertTrue(view.contains("eventDayPresentation = nil"))
         XCTAssertTrue(view.contains("openEventFromHome(eventId)"), "« Voir l'événement » → hub, même chemin que l'accueil.")
     }

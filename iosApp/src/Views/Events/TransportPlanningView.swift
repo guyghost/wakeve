@@ -71,7 +71,6 @@ struct TransportPlanningView: View {
                 lockedState
             }
         }
-        .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .top, spacing: 0) {
             topControls
         }

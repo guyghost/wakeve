@@ -463,7 +463,6 @@ struct EventAudienceView: View {
             }
             .navigationTitle(String(localized: "invitation.audience.title"))
         }
-        .toolbar(.hidden, for: .tabBar)
         .task { await viewModel.reload() }
     }
 

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Retour des écrans atteints depuis le hub qui n'ont pas de contrôle de retour propre (couche 4, #47).
-/// La barre flottante disparaît hors racine : sans ce retour, l'utilisateur resterait bloqué.
+/// Les onglets changent de zone ; ce contrôle remonte d’un écran dans Événements.
 /// Les `case` de `homeTabContent` restent inchangés.
 enum RedesignBackRoute {
     enum Placement: Equatable {

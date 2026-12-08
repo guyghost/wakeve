@@ -267,7 +267,6 @@ struct EventInformationView: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .tabBar)
         .background {
             InvitationAccessibilityIdentifierBridge(
                 identifier: "eventInformationPrimaryAction"

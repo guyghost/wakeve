@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { page } from '$app/stores'
+  import { page } from '$app/state'
 
-  const currentPath = $derived($page.url.pathname)
+  const currentPath = $derived(page.url.pathname)
 
   function isActive(href: string): boolean {
     if (href === '/app/events') return currentPath === '/app/events' || currentPath.startsWith('/app/events/')
