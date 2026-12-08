@@ -31,7 +31,26 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
+      - name: Run event authorization tests
+        id: event-authorization
+        run: >-
+          ./gradlew :shared:jvmTest --no-configuration-cache
+          --tests 'com.guyghost.wakeve.access.EventAccessPolicyTest'
+          --tests 'com.guyghost.wakeve.access.ParticipantAccessMapperTest'
+          --tests 'com.guyghost.wakeve.presentation.statemachine.EventManagementStateMachineParticipantAccessTest'
+          --tests 'com.guyghost.wakeve.repository.DatabaseEventRepositoryAtomicBallotBlockerTest'
+
+      - name: Upload event authorization test results
+        if: ${{ !cancelled() && steps.event-authorization.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: event-authorization-test-results
+          path: |
+            shared/build/reports/tests/jvmTest/
+            shared/build/test-results/jvmTest/TEST-*.xml
+
       - name: Run shared JVM tests
+        if: ${{ !cancelled() && steps.event-authorization.outcome != 'skipped' }}
         run: ./gradlew shared:jvmTest --no-configuration-cache
 
       - name: Upload test results

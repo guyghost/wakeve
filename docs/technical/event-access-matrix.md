@@ -37,14 +37,16 @@ Le bulletin possède déjà une vérification du rôle organisateur **et** de l�
 
 ## Validation
 
-Commande ciblée prévue par le projet :
+Depuis la racine du dépôt, lancer le contrôle JVM des autorisations :
 
 ```bash
-./gradlew :shared:jvmTest --tests '*EventAccessPolicyTest*' --no-configuration-cache
+./gradlew :shared:jvmTest --no-configuration-cache \
+  --tests 'com.guyghost.wakeve.access.EventAccessPolicyTest' \
+  --tests 'com.guyghost.wakeve.access.ParticipantAccessMapperTest' \
+  --tests 'com.guyghost.wakeve.presentation.statemachine.EventManagementStateMachineParticipantAccessTest' \
+  --tests 'com.guyghost.wakeve.repository.DatabaseEventRepositoryAtomicBallotBlockerTest'
 ```
 
-La cible `jvm()` est déclarée dans `shared/build.gradle.kts`. La CI existante lance `./gradlew shared:jvmTest --no-configuration-cache` ; conserver cette suite après le contrôle ciblé.
+Le job **Shared JVM Tests** exécute ce contrôle sur les PR vers `main` et après chaque push sur `main`. Il publie les rapports HTML et XML dans l’artifact `event-authorization-test-results` avant de lancer la suite JVM complète. Un échec du contrôle fait échouer le job et la suite complète s’exécute quand même.
 
-État au 14 novembre 2026 : **validation d’exécution bloquée avant compilation, aucun test exécuté**. Le premier lancement du wrapper a échoué au téléchargement de Gradle 9.1.0 (`java.net.SocketException: Network is unreachable`). Une seconde tentative a utilisé la même distribution et le JDK JetBrains 21 demandés par le dépôt, téléchargés dans un répertoire temporaire, ainsi qu’un proxy Java temporaire hors dépôt. La configuration a ensuite échoué à `settings.gradle.kts:31` : le plugin `org.gradle.toolchains.foojay-resolver-convention:1.0.0` n’a pas pu être résolu depuis les dépôts configurés (`BUILD FAILED in 23s`, code de sortie 1).
-
-La commande ciblée et la suite CI restent à exécuter dans un environnement disposant des dépendances. Les 7 tests ajoutés (13 tests dans `EventAccessPolicyTest`) ont fait l’objet d’une revue statique ; ils ne sont pas déclarés verts. `git diff --check` passe. Aucun code de production ni fichier de configuration du projet n’a été modifié.
+La [CI de la PR 53](https://github.com/guyghost/wakeve/actions/runs/43595421484) a validé la matrice T01 sur JVM. La [CI sur `main` après la PR 56](https://github.com/guyghost/wakeve/actions/runs/46934716324) a validé la suite JVM avec les tests T02 et T03.
