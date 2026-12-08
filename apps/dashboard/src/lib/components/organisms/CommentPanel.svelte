@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { page } from '$app/stores'
+  import { page } from '$app/state'
   import type { Comment, CommentSection } from '$lib/types/api'
   import CommentItem from '$lib/components/molecules/CommentItem.svelte'
   import ModerationActions from '$lib/components/organisms/ModerationActions.svelte'
@@ -21,7 +21,7 @@
 
   // CommentPanel is only used on the event detail route; the event id
   // scopes the moderation actions (reports / blocks) to this event.
-  const eventId = $derived($page.params.id ?? '')
+  const eventId = $derived(page.params.id ?? '')
   // Backend moderation decisions require the MODERATOR or ADMIN role
   // (see ModerationRoutes.canModerate) — hide those actions otherwise.
   const canModerate = hasModerationRole()

@@ -1,4 +1,4 @@
-import { env } from '$env/dynamic/private'
+import { APPLE_TEAM_ID, TEAM_ID, IOS_BUNDLE_ID } from '$app/env/private'
 import { error, json } from '@sveltejs/kit'
 
 const DEFAULT_IOS_BUNDLE_ID = 'com.guyghost.wakeve'
@@ -34,12 +34,12 @@ function normalizeAppleTeamId(teamId: string | undefined) {
   return normalizedTeamId
 }
 
-export function buildAppleAppSiteAssociation(teamId = env.APPLE_TEAM_ID ?? env.TEAM_ID) {
+export function buildAppleAppSiteAssociation(teamId = APPLE_TEAM_ID ?? TEAM_ID) {
   const appleTeamId = normalizeAppleTeamId(teamId)
 
   if (!appleTeamId) return null
 
-  const bundleId = env.IOS_BUNDLE_ID ?? DEFAULT_IOS_BUNDLE_ID
+  const bundleId = IOS_BUNDLE_ID ?? DEFAULT_IOS_BUNDLE_ID
   const appId = `${appleTeamId}.${bundleId}`
 
   return {
